@@ -1,0 +1,30 @@
+{
+  "name": "streamkit",
+  "version": "0.1.0",
+  "description": "A lightweight, modular Twitch automation framework with centralized API and OAuth management, event-driven execution, and extensible feature modules, designed for security, reliability, and performance.",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NicolaiBM/StreamKit.git"
+  },
+  "keywords": [
+    "twitch",
+    "automation",
+    "userscript",
+    "tampermonkey"
+  ],
+  "bugs": {
+    "url": "https://github.com/NicolaiBM/StreamKit/issues"
+  },
+  "homepage": "https://github.com/NicolaiBM/StreamKit#readme",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "esbuild": "0.28.2",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
+  }
+}
