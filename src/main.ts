@@ -3,8 +3,8 @@ import { startNavigation } from "./services/navigation";
 function main(): void {
     console.info("[StreamKit] Initialized");
 
-    startNavigation((url) => {
-        console.info("[StreamKit] Navigation:", url.href);
+    startNavigation((context) => {
+        console.info("[StreamKit] Navigation:", context);
     });
 }
 
