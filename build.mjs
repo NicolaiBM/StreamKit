@@ -19,7 +19,9 @@ await build({
 // @author       NicolaiBM
 // @match        https://www.twitch.tv/*
 // @run-at       document-idle
-// @grant        none
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @grant        GM.deleteValue
 // @license      GPL-3.0-only
 // @homepageURL  https://github.com/NicolaiBM/StreamKit
 // @supportURL   https://github.com/NicolaiBM/StreamKit/issues
