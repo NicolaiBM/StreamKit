@@ -1,8 +1,10 @@
 import { startNavigation } from "./services/navigation";
 import { loadSettings } from "./services/settings";
+import { ModuleManager } from "./services/module-manager";
 
 async function main(): Promise<void> {
     const settings = await loadSettings();
+    const moduleManager = new ModuleManager();
 
     console.info("[StreamKit] Initialized");
 
@@ -10,6 +12,8 @@ async function main(): Promise<void> {
         if (settings.debugLogging) {
             console.info("[StreamKit] Navigation:", context);
         }
+
+        moduleManager.update(context);
     });
 }
 
