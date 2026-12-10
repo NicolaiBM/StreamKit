@@ -18,10 +18,14 @@ await build({
 // @description  Modular Twitch automation framework
 // @author       NicolaiBM
 // @match        https://www.twitch.tv/*
+// @match        https://nicolaibm.github.io/StreamKit/oauth/callback.html*
 // @run-at       document-idle
 // @grant        GM.getValue
 // @grant        GM.setValue
 // @grant        GM.deleteValue
+// @grant        GM.registerMenuCommand
+// @grant        GM.xmlHttpRequest
+// @connect      id.twitch.tv
 // @license      GPL-3.0-only
 // @homepageURL  https://github.com/NicolaiBM/StreamKit
 // @supportURL   https://github.com/NicolaiBM/StreamKit/issues
