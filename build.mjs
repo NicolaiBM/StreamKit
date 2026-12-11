@@ -26,6 +26,9 @@ await build({
 // @grant        GM.registerMenuCommand
 // @grant        GM.xmlHttpRequest
 // @connect      id.twitch.tv
+// @grant        GM.listValues
+// @grant        GM.addValueChangeListener
+// @grant        GM.removeValueChangeListener
 // @license      GPL-3.0-only
 // @homepageURL  https://github.com/NicolaiBM/StreamKit
 // @supportURL   https://github.com/NicolaiBM/StreamKit/issues

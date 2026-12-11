@@ -5,10 +5,25 @@ declare global {
         getValue(key: string, defaultValue?: unknown): Promise<unknown>;
         setValue(key: string, value: unknown): Promise<void>;
         deleteValue(key: string): Promise<void>;
+        listValues(): Promise<string[]>;
+
+        addValueChangeListener(
+            key: string,
+            callback: (
+                key: string,
+                oldValue: unknown,
+                newValue: unknown,
+                remote: boolean,
+            ) => void,
+        ): Promise<number>;
+
+        removeValueChangeListener(
+            listenerId: number,
+        ): Promise<void>;
 
         registerMenuCommand(
             name: string,
-            callback: () => void
+            callback: () => void,
         ): Promise<number>;
 
         xmlHttpRequest(details: {

@@ -1,4 +1,8 @@
 import { readValue, writeValue, deleteValue } from "./storage";
+import {
+    tokenStorageKey,
+    pendingAuthorizationKey,
+} from "./oauth-storage";
 
 export const twitchOAuthConfig = {
     clientId: "bdrzy7iw332ygdn2ird28wverthwbp",
@@ -10,8 +14,6 @@ export const twitchOAuthConfig = {
     scopes: ["user:write:chat"],
 } as const;
 
-const pendingAuthorizationKey = "streamkit.oauth.pending";
-const tokenStorageKey = "streamkit.oauth.tokens";
 const authorizationLifetime = 10 * 60 * 1000;
 
 interface PendingAuthorization {
@@ -82,7 +84,9 @@ function isTokenResponse(value: unknown): value is TokenResponse {
         value.expires_in > 0 &&
         "scope" in value &&
         Array.isArray(value.scope) &&
-        value.scope.every((scope: unknown) => typeof scope === "string") &&
+        value.scope.every(
+            (scope: unknown) => typeof scope === "string",
+        ) &&
         "token_type" in value &&
         typeof value.token_type === "string" &&
         value.token_type.toLowerCase() === "bearer"
