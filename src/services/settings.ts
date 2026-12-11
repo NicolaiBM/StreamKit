@@ -1,37 +1,238 @@
+import type {
+    SettingsData,
+    SettingsDefinition,
+    ModuleSettings,
+} from "../sdk";
 
-import { readValue, writeValue } from "./storage";
+import type { StoredSettings } from "../types/settings";
 
-const settingsKey = "streamkit.settings";
+import {
+    readValue,
+    writeValue,
+    subscribeToValue,
+    unsubscribeFromValue,
+} from "./storage";
 
-export interface Settings {
-    readonly debugLogging: boolean;
-}
+export class SettingsService<T extends SettingsData>
+    implements ModuleSettings<T>
+{
+    private current: StoredSettings<T> | null = null;
 
-const defaultSettings: Settings = {
-    debugLogging: false,
-};
+    private listenerId: number | null = null;
 
-function validateSettings(value: unknown): Settings {
-    if (typeof value !== "object" || value === null) {
-        return { ...defaultSettings };
+    private readonly listeners = new Set<
+        (settings: T) => void
+    >();
+
+    constructor(
+        private readonly key: string,
+        private readonly definition: SettingsDefinition<T>,
+    ) {}
+
+    private decode(value: unknown): StoredSettings<T> {
+        if (value === undefined) {
+            return {
+                version: this.definition.version,
+                revision: 0,
+                values: this.definition.validate(
+                    structuredClone(this.definition.defaults),
+                ),
+            };
+        }
+
+        if (
+            typeof value === "object" &&
+            value !== null &&
+            "version" in value &&
+            "revision" in value &&
+            "values" in value
+        ) {
+            const { version, revision, values } = value;
+
+            if (
+                typeof version !== "number" ||
+                !Number.isSafeInteger(version) ||
+                version < 1 ||
+                typeof revision !== "number" ||
+                !Number.isSafeInteger(revision) ||
+                revision < 0
+            ) {
+                throw new Error("Invalid settings metadata");
+            }
+
+            if (version > this.definition.version) {
+                throw new Error(
+                    "Unsupported settings version",
+                );
+            }
+
+            let migratedValues: unknown = values;
+
+            if (version < this.definition.version) {
+                if (this.definition.migrate === undefined) {
+                    throw new Error(
+                        "Settings migration unavailable",
+                    );
+                }
+
+                migratedValues = this.definition.migrate(
+                    values,
+                    version,
+                );
+            }
+
+            return {
+                version: this.definition.version,
+                revision,
+                values: this.definition.validate(
+                    migratedValues,
+                ),
+            };
+        }
+
+        return {
+            version: this.definition.version,
+            revision: 0,
+            values: this.definition.validate(value),
+        };
     }
 
-    return {
-        debugLogging:
-            "debugLogging" in value &&
-            typeof value.debugLogging === "boolean"
-                ? value.debugLogging
-                : defaultSettings.debugLogging,
-    };
-}
+    private requireCurrent(): StoredSettings<T> {
+        if (this.current === null) {
+            throw new Error("Settings not initialized");
+        }
 
-export async function loadSettings(): Promise<Settings> {
-    const value = await readValue(settingsKey);
-    return validateSettings(value);
-}
+        return this.current;
+    }
 
-export function saveSettings(settings: Settings): Promise<void> {
-    return writeValue(settingsKey, {
-        debugLogging: settings.debugLogging,
-    });
+    private notify(): void {
+        for (const listener of this.listeners) {
+            try {
+                listener(this.get());
+            } catch (error: unknown) {
+                console.error(
+                    "[Platform] Settings listener failed:",
+                    error,
+                );
+            }
+        }
+    }
+
+    private async reload(): Promise<void> {
+        await navigator.locks.request(
+            this.key,
+            async () => {
+                const value = await readValue(this.key);
+
+                this.current = this.decode(value);
+            },
+        );
+
+        this.notify();
+    }
+
+    async start(): Promise<void> {
+        if (this.listenerId !== null) {
+            return;
+        }
+
+        this.listenerId = await subscribeToValue(
+            this.key,
+            (_key, _oldValue, _newValue, remote) => {
+                if (remote) {
+                    this.reload().catch((error: unknown) => {
+                        console.error(
+                            "[Platform] Settings reload failed:",
+                            error,
+                        );
+                    });
+                }
+            },
+        );
+
+        try {
+            await this.reload();
+        } catch (error: unknown) {
+            await this.stop();
+            throw error;
+        }
+    }
+
+    async stop(): Promise<void> {
+        if (this.listenerId !== null) {
+            await unsubscribeFromValue(this.listenerId);
+            this.listenerId = null;
+        }
+
+        this.listeners.clear();
+        this.current = null;
+    }
+
+    get(): T {
+        return structuredClone(
+            this.requireCurrent().values,
+        );
+    }
+
+    getRevision(): number {
+        return this.requireCurrent().revision;
+    }
+
+    getDefaults(): T {
+        return structuredClone(
+            this.definition.defaults,
+        );
+    }
+
+    subscribe(
+        listener: (settings: T) => void,
+    ): () => void {
+        this.listeners.add(listener);
+
+        return () => {
+            this.listeners.delete(listener);
+        };
+    }
+
+    async save(
+        values: T,
+        expectedRevision: number,
+    ): Promise<void> {
+        this.requireCurrent();
+
+        const validated = this.definition.validate(
+            structuredClone(values),
+        );
+
+        await navigator.locks.request(
+            this.key,
+            async () => {
+                const stored = this.decode(
+                    await readValue(this.key),
+                );
+
+                if (stored.revision !== expectedRevision) {
+                    throw new Error(
+                        "Settings revision conflict",
+                    );
+                }
+
+                const next: StoredSettings<T> = {
+                    version: this.definition.version,
+                    revision: stored.revision + 1,
+                    values: validated,
+                };
+
+                await writeValue(this.key, {
+                    version: next.version,
+                    revision: next.revision,
+                    values: next.values,
+                });
+
+                this.current = next;
+            },
+        );
+
+        this.notify();
+    }
 }

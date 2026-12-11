@@ -1,5 +1,6 @@
 {
   "name": "streamkit",
+  "displayName": "StreamKit",
   "version": "0.1.0",
   "description": "A lightweight, modular Twitch automation framework with centralized API and OAuth management, event-driven execution, and extensible feature modules, designed for security, reliability, and performance.",
   "private": true,

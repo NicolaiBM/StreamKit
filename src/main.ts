@@ -1,7 +1,10 @@
 import { startNavigation } from "./services/navigation";
-import { loadSettings } from "./services/settings";
+import { SettingsService } from "./services/settings";
+import { platformSettings } from "./settings/platform";
 import { ModuleManager } from "./services/module-manager";
 import { OAuthSessionManager } from "./services/oauth-session";
+import { platformConfig } from "./config";
+
 import {
     isOAuthCallback,
     startAuthorization,
@@ -14,23 +17,34 @@ async function main(): Promise<void> {
         return;
     }
 
-    const settings = await loadSettings();
+    const settings = new SettingsService(
+        `${platformConfig.namespace}.settings`,
+        platformSettings,
+    );
+
+    await settings.start();
+
     const moduleManager = new ModuleManager();
     const oauthSession = new OAuthSessionManager();
 
-    await GM.registerMenuCommand("Authorize StreamKit", () => {
+    await GM.registerMenuCommand(`Authorize ${platformConfig.name}`, () => {
         startAuthorization().catch(() => {
-            console.error("[StreamKit] OAuth authorization failed");
+            console.error(
+                "[Platform] OAuth authorization failed",
+            );
         });
     });
 
     await oauthSession.start();
 
-    console.info("[StreamKit] Initialized");
+    console.info("[Platform] Initialized");
 
     startNavigation((context) => {
-        if (settings.debugLogging) {
-            console.info("[StreamKit] Navigation:", context);
+        if (settings.get().debugLogging) {
+            console.info(
+                "[Platform] Navigation:",
+                context,
+            );
         }
 
         moduleManager.update(context);
@@ -38,5 +52,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-    console.error("[StreamKit] Initialization failed:", error);
+    console.error(
+        "[Platform] Initialization failed:",
+        error,
+    );
 });

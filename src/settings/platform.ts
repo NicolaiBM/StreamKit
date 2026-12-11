@@ -3,25 +3,25 @@ import type {
     SettingsDefinition,
 } from "../sdk";
 
-export interface StreamKitSettings extends SettingsData {
+export interface PlatformSettings extends SettingsData {
     readonly debugLogging: boolean;
 }
 
-export const streamKitSettings: SettingsDefinition<StreamKitSettings> = {
+export const platformSettings: SettingsDefinition<PlatformSettings> = {
     version: 1,
 
     defaults: {
         debugLogging: false,
     },
 
-    validate(value: unknown): StreamKitSettings {
+    validate(value: unknown): PlatformSettings {
         if (
             typeof value !== "object" ||
             value === null ||
             !("debugLogging" in value) ||
             typeof value.debugLogging !== "boolean"
         ) {
-            throw new Error("Invalid StreamKit settings");
+            throw new Error("Invalid Platform settings");
         }
 
         return {

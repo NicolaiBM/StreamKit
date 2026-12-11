@@ -51,7 +51,7 @@ export class ModuleManager {
                     this.activeModules.delete(module.id);
                 }
             } catch (error: unknown) {
-                console.error(`[StreamKit] Module ${module.id}:`, error);
+                console.error(`[Platform] Module ${module.id}:`, error);
             }
         }
     }

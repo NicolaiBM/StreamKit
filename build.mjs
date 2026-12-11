@@ -10,7 +10,7 @@ const packageJson = JSON.parse(
 
 await build({
     entryPoints: ["src/main.ts"],
-    outfile: "dist/StreamKit.user.js",
+    outfile: `dist/${packageJson.displayName}.user.js`,
     bundle: true,
     minify: false,
     platform: "browser",
@@ -21,11 +21,12 @@ await build({
 
     define: {
         __VERSION__: JSON.stringify(packageJson.version),
+        __NAME__: JSON.stringify(packageJson.displayName),
     },
 
     banner: {
         js: `// ==UserScript==
-// @name         StreamKit
+// @name         ${packageJson.displayName}
 // @namespace    https://github.com/NicolaiBM/StreamKit
 // @version      ${packageJson.version}
 // @description  Modular Twitch automation framework

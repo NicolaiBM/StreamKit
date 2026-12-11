@@ -4,8 +4,9 @@ import {
     tokenStorageKey,
     clearAuthorizationData,
 } from "./oauth-storage";
+import { platformConfig } from "../config";
 
-const sessionLock = "streamkit.oauth.session";
+const sessionLock = `${platformConfig.namespace}.oauth.session`;
 const validationInterval = 60 * 60 * 1000;
 const requestTimeout = 15000;
 
@@ -165,7 +166,7 @@ async function refreshTokens(
     if (response.status === 400 || response.status === 401) {
         await clearIfCurrent(tokens);
 
-        console.warn("[StreamKit] Reauthorization required");
+        console.warn("[Platform] Reauthorization required");
 
         return null;
     }
@@ -202,7 +203,7 @@ async function refreshTokens(
         ...refreshedTokens,
     });
 
-    console.info("[StreamKit] OAuth tokens refreshed");
+    console.info("[Platform] OAuth tokens refreshed");
 
     return refreshedTokens;
 }
@@ -357,13 +358,13 @@ export class OAuthSessionManager {
                 this.validatedAt = Date.now();
                 this.status = "authorized";
 
-                console.info("[StreamKit] OAuth session validated");
+                console.info("[Platform] OAuth session validated");
             });
         } catch {
             if (generation === this.sessionGeneration) {
                 this.invalidateSession("unavailable");
 
-                console.warn("[StreamKit] OAuth session unavailable");
+                console.warn("[Platform] OAuth session unavailable");
             }
         }
     }
@@ -411,7 +412,7 @@ export class OAuthSessionManager {
                         this.invalidateSession("unauthorized");
 
                         console.info(
-                            "[StreamKit] OAuth session cleared",
+                            "[Platform] OAuth session cleared",
                         );
 
                         return;
@@ -433,7 +434,7 @@ export class OAuthSessionManager {
         } catch {
             await this.stop();
 
-            console.warn("[StreamKit] OAuth session unavailable");
+            console.warn("[Platform] OAuth session unavailable");
         }
     }
 

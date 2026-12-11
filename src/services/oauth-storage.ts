@@ -1,9 +1,14 @@
+import { platformConfig } from "../config";
 import { deleteValue } from "./storage";
 
-export const tokenStorageKey = "streamkit.oauth.tokens";
-export const pendingAuthorizationKey = "streamkit.oauth.pending";
+export const tokenStorageKey =
+    `${platformConfig.namespace}.oauth.tokens`;
 
-const twitchDataPrefix = "streamkit.twitch.";
+export const pendingAuthorizationKey =
+    `${platformConfig.namespace}.oauth.pending`;
+
+const twitchDataPrefix =
+    `${platformConfig.namespace}.twitch.`;
 
 export async function clearAuthorizationData(): Promise<void> {
     await deleteValue(tokenStorageKey);

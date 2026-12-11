@@ -3,10 +3,11 @@ import {
     tokenStorageKey,
     pendingAuthorizationKey,
 } from "./oauth-storage";
+import { platformConfig } from "../config";
 
 export const twitchOAuthConfig = {
     clientId: "bdrzy7iw332ygdn2ird28wverthwbp",
-    redirectUri: "https://nicolaibm.github.io/StreamKit/oauth/callback.html",
+    redirectUri: platformConfig.oauthRedirectUri,
     authorizationUrl: "https://id.twitch.tv/oauth2/authorize",
     tokenUrl: "https://id.twitch.tv/oauth2/token",
     validationUrl: "https://id.twitch.tv/oauth2/validate",
@@ -153,7 +154,7 @@ async function exchangeAuthorizationCode(
         scopes: result.scope,
     });
 
-    console.info("[StreamKit] OAuth tokens stored");
+    console.info("[Platform] OAuth tokens stored");
 }
 
 export function isOAuthCallback(): boolean {
@@ -230,7 +231,7 @@ export async function handleOAuthCallback(): Promise<void> {
 
     await exchangeAuthorizationCode(code, pending.verifier);
 
-    console.info("[StreamKit] OAuth authorization completed");
+    console.info("[Platform] OAuth authorization completed");
 
     window.location.replace("https://www.twitch.tv/");
 }

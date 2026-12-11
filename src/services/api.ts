@@ -4,6 +4,7 @@ import type {
     OAuthSessionManager,
 } from "./oauth-session";
 import { readValue, writeValue } from "./storage";
+import { platformConfig } from "../config";
 
 const apiBaseUrl = "https://api.twitch.tv/helix/";
 const requestTimeout = 15000;
@@ -314,14 +315,14 @@ function rateLimitKey(
     userId: string,
     bucket: ApiBucket,
 ): string {
-    return `streamkit.twitch.api.rate-limit.${userId}.${bucket}`;
+    return `${platformConfig.namespace}.twitch.api.rate-limit.${userId}.${bucket}`;
 }
 
 function requestLock(
     userId: string,
     bucket: ApiBucket,
 ): string {
-    return `streamkit.api.request.${userId}.${bucket}`;
+    return `${platformConfig.namespace}.api.request.${userId}.${bucket}`;
 }
 
 async function checkRateLimit(
@@ -412,7 +413,7 @@ async function reserveChatAttempt(
     broadcasterId: string,
     signal?: AbortSignal,
 ): Promise<void> {
-    const key = `streamkit.twitch.chat.attempts.${userId}`;
+    const key = `${platformConfig.namespace}.twitch.chat.attempts.${userId}`;
     const stored = await readValue(key);
     const now = Date.now();
 
@@ -552,7 +553,7 @@ export class ApiService {
             try {
                 task.abort();
             } catch {
-                console.warn("[StreamKit] HTTP abort failed");
+                console.warn("[Platform] HTTP abort failed");
             }
         };
 
