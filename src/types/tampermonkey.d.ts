@@ -36,12 +36,15 @@ declare global {
             data?: string;
             timeout?: number;
             anonymous?: boolean;
+            redirect?: "follow" | "error" | "manual";
         }): Promise<{
             status: number;
             statusText: string;
             responseText: string;
             responseHeaders: string;
             finalUrl: string;
-        }>;
+        }> & {
+            abort(): void;
+        };
     };
 }
