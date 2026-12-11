@@ -538,18 +538,41 @@ export class ApiService {
                 : {}),
         });
 
+        let rejectCancellation!: (reason: ApiError) => void;
+
+        const cancellation = new Promise<never>(
+            (_resolve, reject) => {
+                rejectCancellation = reject;
+            },
+        );
+
         const cancel = (): void => {
-            task.abort();
+            rejectCancellation(new ApiError("cancelled"));
+
+            try {
+                task.abort();
+            } catch {
+                console.warn("[StreamKit] HTTP abort failed");
+            }
         };
 
-        signal?.addEventListener("abort", cancel, {
-            once: true,
-        });
+        const pending = Promise.race([
+            task,
+            cancellation,
+        ]);
 
         let response: ApiResponse;
 
         try {
-            response = await task;
+            signal?.addEventListener("abort", cancel, {
+                once: true,
+            });
+
+            if (signal?.aborted) {
+                cancel();
+            }
+
+            response = await pending;
         } catch {
             checkCancellation(signal);
 
@@ -586,156 +609,176 @@ export class ApiService {
         checkCancellation(signal);
 
         try {
-            return await navigator.locks.request(
+            const result = await navigator.locks.request(
                 requestLock(initialSession.userId, bucket),
                 signal === undefined ? {} : { signal },
                 async () => {
-                    let session =
-                        await this.requireSession(signal);
-
-                    if (session.userId !== initialSession.userId) {
-                        throw new ApiError("unauthorized");
-                    }
-
-                    let recovered = false;
-                    let retried = false;
-
-                    for (;;) {
-                        checkCancellation(signal);
-
-                        await checkRateLimit(
-                            session.userId,
-                            bucket,
-                        );
-
-                        const response = await this.execute(
-                            request,
-                            session,
-                            signal,
-                        );
+                    try {
+                        let session =
+                            await this.requireSession(signal);
 
                         if (
-                            response.status >= 200 &&
-                            response.status < 300
+                            session.userId !== initialSession.userId
                         ) {
-                            return parseResponse(response);
+                            throw new ApiError("unauthorized");
                         }
 
-                        if (
-                            response.status === 401 &&
-                            !recovered
-                        ) {
-                            recovered = true;
+                        let recovered = false;
+                        let retried = false;
 
-                            const replacement =
-                                await this.oauthSession
-                                    .recoverSession(
-                                        session.accessToken,
-                                    );
-
+                        for (;;) {
                             checkCancellation(signal);
 
+                            await checkRateLimit(
+                                session.userId,
+                                bucket,
+                            );
+
+                            const response = await this.execute(
+                                request,
+                                session,
+                                signal,
+                            );
+
                             if (
-                                replacement?.userId !==
-                                session.userId
+                                response.status >= 200 &&
+                                response.status < 300
                             ) {
-                                throw new ApiError(
-                                    "unauthorized",
-                                    401,
-                                );
+                                return {
+                                    success: true as const,
+                                    value: parseResponse(response),
+                                };
                             }
 
-                            session = replacement;
+                            if (
+                                response.status === 401 &&
+                                !recovered
+                            ) {
+                                recovered = true;
 
-                            if (request.method === "POST") {
-                                throw new ApiError(
-                                    "unauthorized",
-                                    401,
-                                );
+                                const replacement =
+                                    await this.oauthSession
+                                        .recoverSession(
+                                            session.accessToken,
+                                        );
+
+                                checkCancellation(signal);
+
+                                if (
+                                    replacement?.userId !==
+                                    session.userId
+                                ) {
+                                    throw new ApiError(
+                                        "unauthorized",
+                                        401,
+                                    );
+                                }
+
+                                session = replacement;
+
+                                if (request.method === "POST") {
+                                    throw new ApiError(
+                                        "unauthorized",
+                                        401,
+                                    );
+                                }
+
+                                continue;
                             }
 
-                            continue;
+                            if (
+                                response.status === 503 &&
+                                request.method === "GET" &&
+                                !retried
+                            ) {
+                                retried = true;
+
+                                await delay(1000, signal);
+
+                                const current =
+                                    await this.requireSession(signal);
+
+                                if (
+                                    current.userId !== session.userId
+                                ) {
+                                    throw new ApiError("unauthorized");
+                                }
+
+                                session = current;
+
+                                continue;
+                            }
+
+                            switch (response.status) {
+                                case 400:
+                                case 422:
+                                    throw new ApiError(
+                                        "invalid_request",
+                                        response.status,
+                                    );
+
+                                case 401:
+                                    throw new ApiError(
+                                        "unauthorized",
+                                        401,
+                                    );
+
+                                case 403:
+                                    throw new ApiError(
+                                        "forbidden",
+                                        403,
+                                    );
+
+                                case 404:
+                                    throw new ApiError(
+                                        "not_found",
+                                        404,
+                                    );
+
+                                case 429: {
+                                    const retryAt = await readValue(
+                                        rateLimitKey(
+                                            session.userId,
+                                            bucket,
+                                        ),
+                                    );
+
+                                    throw new ApiError(
+                                        "rate_limited",
+                                        429,
+                                        isTimestamp(retryAt)
+                                            ? retryAt
+                                            : null,
+                                    );
+                                }
+
+                                case 503:
+                                    throw new ApiError(
+                                        "service_unavailable",
+                                        503,
+                                    );
+
+                                default:
+                                    throw new ApiError(
+                                        "http_error",
+                                        response.status,
+                                    );
+                            }
                         }
-
-                        if (
-                            response.status === 503 &&
-                            request.method === "GET" &&
-                            !retried
-                        ) {
-                            retried = true;
-
-                            await delay(1000, signal);
-
-                            const current =
-                                await this.requireSession(signal);
-
-                            if (current.userId !== session.userId) {
-                                throw new ApiError("unauthorized");
-                            }
-
-                            session = current;
-
-                            continue;
-                        }
-
-                        switch (response.status) {
-                            case 400:
-                            case 422:
-                                throw new ApiError(
-                                    "invalid_request",
-                                    response.status,
-                                );
-
-                            case 401:
-                                throw new ApiError(
-                                    "unauthorized",
-                                    401,
-                                );
-
-                            case 403:
-                                throw new ApiError(
-                                    "forbidden",
-                                    403,
-                                );
-
-                            case 404:
-                                throw new ApiError(
-                                    "not_found",
-                                    404,
-                                );
-
-                            case 429: {
-                                const retryAt = await readValue(
-                                    rateLimitKey(
-                                        session.userId,
-                                        bucket,
-                                    ),
-                                );
-
-                                throw new ApiError(
-                                    "rate_limited",
-                                    429,
-                                    isTimestamp(retryAt)
-                                        ? retryAt
-                                        : null,
-                                );
-                            }
-
-                            case 503:
-                                throw new ApiError(
-                                    "service_unavailable",
-                                    503,
-                                );
-
-                            default:
-                                throw new ApiError(
-                                    "http_error",
-                                    response.status,
-                                );
-                        }
+                    } catch (error: unknown) {
+                        return {
+                            success: false as const,
+                            error,
+                        };
                     }
                 },
             );
+
+            if (!result.success) {
+                throw result.error;
+            }
+
+            return result.value;
         } catch (error: unknown) {
             checkCancellation(signal);
 
