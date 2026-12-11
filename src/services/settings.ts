@@ -204,34 +204,76 @@ export class SettingsService<T extends SettingsData>
             structuredClone(values),
         );
 
-        await navigator.locks.request(
+        const result = await navigator.locks.request(
             this.key,
             async () => {
-                const stored = this.decode(
-                    await readValue(this.key),
-                );
+                try {
 
-                if (stored.revision !== expectedRevision) {
-                    throw new Error(
-                        "Settings revision conflict",
-                    );
+console.info(
+    "[Platform] Test 8F - Lock acquired:",
+    new Date().toISOString(),
+);
+
+const stored = this.decode(
+    await readValue(this.key),
+);
+
+console.info(
+    "[Platform] Test 8F - Stored revision:",
+    stored.revision,
+);
+
+console.info(
+    "[Platform] Test 8F - Expected revision:",
+    expectedRevision,
+);
+
+await new Promise<void>((resolve) => {
+    setTimeout(resolve, 5000);
+});
+                    if (stored.revision !== expectedRevision) {
+                        throw new Error(
+                            "Settings revision conflict",
+                        );
+                    }
+
+                    const next: StoredSettings<T> = {
+                        version: this.definition.version,
+                        revision: stored.revision + 1,
+                        values: validated,
+                    };
+
+                    await writeValue(this.key, {
+                        version: next.version,
+                        revision: next.revision,
+                        values: next.values,
+                    });
+console.info(
+    "[Platform] Test 8F - Write completed:",
+    new Date().toISOString(),
+    next.revision,
+);
+                    this.current = next;
+
+                    return { success: true } as const;
+                } catch (error: unknown) {
+                    return {
+                        success: false,
+                        error,
+                    } as const;
                 }
-
-                const next: StoredSettings<T> = {
-                    version: this.definition.version,
-                    revision: stored.revision + 1,
-                    values: validated,
-                };
-
-                await writeValue(this.key, {
-                    version: next.version,
-                    revision: next.revision,
-                    values: next.values,
-                });
-
-                this.current = next;
+                finally {
+    console.info(
+        "[Platform] Test 8F - Releasing lock:",
+        new Date().toISOString(),
+    );
+}
             },
         );
+
+        if (!result.success) {
+            throw result.error;
+        }
 
         this.notify();
     }
