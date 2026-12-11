@@ -125,6 +125,19 @@ async function loadTokens(): Promise<StoredTokens | null> {
     return isStoredTokens(value) ? value : null;
 }
 
+async function tokensUnchanged(tokens: StoredTokens): Promise<boolean> {
+    const current = await loadTokens();
+
+    return current?.accessToken === tokens.accessToken &&
+        current.refreshToken === tokens.refreshToken;
+}
+
+async function clearIfCurrent(tokens: StoredTokens): Promise<void> {
+    if (await tokensUnchanged(tokens)) {
+        await clearAuthorizationData();
+    }
+}
+
 async function refreshTokens(
     tokens: StoredTokens,
 ): Promise<StoredTokens | null> {
@@ -150,7 +163,7 @@ async function refreshTokens(
     });
 
     if (response.status === 400 || response.status === 401) {
-        await clearAuthorizationData();
+        await clearIfCurrent(tokens);
 
         console.warn("[StreamKit] Reauthorization required");
 
@@ -170,7 +183,7 @@ async function refreshTokens(
     }
 
     if (!hasRequiredScopes(result.scope)) {
-        await clearAuthorizationData();
+        await clearIfCurrent(tokens);
         return null;
     }
 
@@ -180,6 +193,10 @@ async function refreshTokens(
         expiresAt: requestedAt + result.expires_in * 1000,
         scopes: result.scope,
     };
+
+    if (!(await tokensUnchanged(tokens))) {
+        return null;
+    }
 
     await writeValue(tokenStorageKey, {
         ...refreshedTokens,
@@ -224,12 +241,12 @@ async function validateToken(
     }
 
     if (result.client_id !== twitchOAuthConfig.clientId) {
-        await clearAuthorizationData();
+        await clearIfCurrent(tokens);
         throw new Error("OAuth Client ID mismatch");
     }
 
     if (!hasRequiredScopes(result.scopes)) {
-        await clearAuthorizationData();
+        await clearIfCurrent(tokens);
         throw new Error("Required OAuth permissions missing");
     }
 
@@ -242,103 +259,141 @@ async function validateToken(
     };
 }
 
+export type OAuthSessionStatus =
+    | "stopped"
+    | "checking"
+    | "unauthorized"
+    | "unavailable"
+    | "authorized";
+
 export class OAuthSessionManager {
     private session: OAuthSession | null = null;
+    private status: OAuthSessionStatus = "stopped";
     private validatedAt = 0;
     private validationTimer: number | null = null;
     private storageListener: number | null = null;
     private running = false;
     private sessionGeneration = 0;
-    private validationTask: Promise<void> | null = null;
+    private queue: Promise<void> = Promise.resolve();
 
-    private invalidateSession(): void {
+    getStatus(): OAuthSessionStatus {
+        return this.status;
+    }
+
+    private invalidateSession(status: OAuthSessionStatus): void {
         this.session = null;
         this.validatedAt = 0;
+        this.status = status;
         this.sessionGeneration++;
     }
 
-    private async performValidation(): Promise<void> {
-        this.invalidateSession();
+    private async performValidation(
+        rejectedToken?: string,
+    ): Promise<void> {
+        if (!this.running) {
+            return;
+        }
+
+        this.invalidateSession("checking");
 
         const generation = this.sessionGeneration;
 
         try {
             await navigator.locks.request(sessionLock, async () => {
-                if (
-                    !this.running ||
-                    generation !== this.sessionGeneration
-                ) {
+                if (generation !== this.sessionGeneration) {
                     return;
                 }
 
-                const tokens = await loadTokens();
+                let tokens = await loadTokens();
 
                 if (tokens === null) {
+                    this.invalidateSession("unauthorized");
                     return;
                 }
 
-                let session = await validateToken(tokens);
+                let session = rejectedToken === tokens.accessToken
+                    ? null
+                    : await validateToken(tokens);
 
                 if (session === null) {
-                    if (Date.now() < tokens.expiresAt) {
-                        await clearAuthorizationData();
+                    if (
+                        generation !== this.sessionGeneration ||
+                        !(await tokensUnchanged(tokens))
+                    ) {
+                        return;
+                    }
 
-                        console.warn(
-                            "[StreamKit] OAuth authorization invalidated",
-                        );
+                    const refreshed = await refreshTokens(tokens);
+
+                    if (refreshed === null) {
+                        if (generation === this.sessionGeneration) {
+                            this.invalidateSession("unauthorized");
+                        }
 
                         return;
                     }
 
-                    const refreshedTokens = await refreshTokens(tokens);
+                    tokens = refreshed;
 
-                    if (refreshedTokens === null) {
-                        return;
-                    }
-
-                    session = await validateToken(refreshedTokens);
+                    session = await validateToken(tokens);
 
                     if (session === null) {
-                        await clearAuthorizationData();
+                        await clearIfCurrent(tokens);
+                        this.invalidateSession("unauthorized");
                         return;
                     }
                 }
 
-                const currentTokens = await loadTokens();
+                const unchanged = await tokensUnchanged(tokens);
 
                 if (
                     generation !== this.sessionGeneration ||
-                    currentTokens?.accessToken !== session.accessToken
+                    !unchanged
                 ) {
                     return;
                 }
 
                 this.session = session;
                 this.validatedAt = Date.now();
+                this.status = "authorized";
 
                 console.info("[StreamKit] OAuth session validated");
             });
         } catch {
-            this.invalidateSession();
+            if (generation === this.sessionGeneration) {
+                this.invalidateSession("unavailable");
 
-            console.warn("[StreamKit] OAuth session unavailable");
+                console.warn("[StreamKit] OAuth session unavailable");
+            }
         }
     }
 
-    validate(): Promise<void> {
+    private enqueueValidation(
+        rejectedToken?: string,
+    ): Promise<void> {
         if (!this.running) {
             return Promise.resolve();
         }
 
-        if (this.validationTask !== null) {
-            return this.validationTask;
-        }
+        this.queue = this.queue.then(() =>
+            this.performValidation(rejectedToken),
+        );
 
-        this.validationTask = this.performValidation().finally(() => {
-            this.validationTask = null;
-        });
+        return this.queue;
+    }
 
-        return this.validationTask;
+    validate(): Promise<void> {
+        return this.enqueueValidation();
+    }
+
+    async recoverSession(
+        rejectedToken: string,
+    ): Promise<OAuthSession | null> {
+        await this.enqueueValidation(rejectedToken);
+
+        return this.status === "authorized"
+            ? this.getSession()
+            : null;
     }
 
     async start(): Promise<void> {
@@ -353,7 +408,7 @@ export class OAuthSessionManager {
                 tokenStorageKey,
                 (_key, _oldValue, newValue, remote) => {
                     if (!isStoredTokens(newValue)) {
-                        this.invalidateSession();
+                        this.invalidateSession("unauthorized");
 
                         console.info(
                             "[StreamKit] OAuth session cleared",
@@ -363,7 +418,7 @@ export class OAuthSessionManager {
                     }
 
                     if (remote) {
-                        this.invalidateSession();
+                        this.invalidateSession("checking");
 
                         void this.validate();
                     }
@@ -384,7 +439,7 @@ export class OAuthSessionManager {
 
     async stop(): Promise<void> {
         this.running = false;
-        this.invalidateSession();
+        this.invalidateSession("stopped");
 
         if (this.validationTimer !== null) {
             window.clearInterval(this.validationTimer);
@@ -398,9 +453,7 @@ export class OAuthSessionManager {
             await GM.removeValueChangeListener(listener);
         }
 
-        if (this.validationTask !== null) {
-            await this.validationTask;
-        }
+        await this.queue;
     }
 
     async getSession(): Promise<OAuthSession | null> {
@@ -409,10 +462,12 @@ export class OAuthSessionManager {
         }
 
         try {
+            await this.queue;
+
             const tokens = await loadTokens();
 
             if (tokens === null) {
-                this.invalidateSession();
+                this.invalidateSession("unauthorized");
                 return null;
             }
 
@@ -424,9 +479,21 @@ export class OAuthSessionManager {
                 await this.validate();
             }
 
-            return this.session;
+            const session = this.session;
+            const current = await loadTokens();
+
+            if (
+                session === null ||
+                current?.accessToken !== session.accessToken ||
+                Date.now() >= session.expiresAt ||
+                Date.now() - this.validatedAt >= validationInterval
+            ) {
+                return null;
+            }
+
+            return this.session === session ? session : null;
         } catch {
-            this.invalidateSession();
+            this.invalidateSession("unavailable");
             return null;
         }
     }

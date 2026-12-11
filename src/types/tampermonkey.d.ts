@@ -3,8 +3,11 @@ export {};
 declare global {
     const GM: {
         getValue(key: string, defaultValue?: unknown): Promise<unknown>;
+
         setValue(key: string, value: unknown): Promise<void>;
+
         deleteValue(key: string): Promise<void>;
+
         listValues(): Promise<string[]>;
 
         addValueChangeListener(
@@ -27,7 +30,7 @@ declare global {
         ): Promise<number>;
 
         xmlHttpRequest(details: {
-            method: "GET" | "POST";
+            method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
             url: string;
             headers?: Record<string, string>;
             data?: string;
@@ -35,7 +38,10 @@ declare global {
             anonymous?: boolean;
         }): Promise<{
             status: number;
+            statusText: string;
             responseText: string;
+            responseHeaders: string;
+            finalUrl: string;
         }>;
     };
 }
