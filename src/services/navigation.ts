@@ -1,7 +1,4 @@
-export interface NavigationContext {
-    readonly url: string;
-    readonly channel: string | null;
-}
+import type { NavigationContext } from "../sdk/navigation";
 
 const reservedPaths = new Set([
     "directory",

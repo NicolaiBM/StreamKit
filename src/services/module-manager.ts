@@ -1,5 +1,5 @@
 import type { Module } from "../types/module";
-import type { NavigationContext } from "./navigation";
+import type { NavigationContext } from "../sdk/navigation";
 
 export class ModuleManager {
     private readonly modules = new Map<string, Module>();

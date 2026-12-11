@@ -1,4 +1,12 @@
 import { build } from "esbuild";
+import { readFileSync } from "node:fs";
+
+const packageJson = JSON.parse(
+    readFileSync(
+        new URL("./package.json", import.meta.url),
+        "utf8",
+    ),
+);
 
 await build({
     entryPoints: ["src/main.ts"],
@@ -10,11 +18,16 @@ await build({
     format: "iife",
     charset: "utf8",
     logLevel: "info",
+
+    define: {
+        __VERSION__: JSON.stringify(packageJson.version),
+    },
+
     banner: {
         js: `// ==UserScript==
 // @name         StreamKit
 // @namespace    https://github.com/NicolaiBM/StreamKit
-// @version      0.1.0
+// @version      ${packageJson.version}
 // @description  Modular Twitch automation framework
 // @author       NicolaiBM
 // @match        https://www.twitch.tv/*
@@ -35,5 +48,5 @@ await build({
 // @supportURL   https://github.com/NicolaiBM/StreamKit/issues
 // @noframes
 // ==/UserScript==`,
-            },
+    },
 });

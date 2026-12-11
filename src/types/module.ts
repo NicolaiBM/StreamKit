@@ -1,4 +1,4 @@
-import type { NavigationContext } from "../services/navigation";
+import type { NavigationContext } from "../sdk/navigation";
 
 export interface Module {
     readonly id: string;
